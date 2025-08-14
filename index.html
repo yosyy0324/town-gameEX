@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>都市開発ゲーム 完全版</title>
+<style>
+  body{margin:0;font-family:sans-serif;}
+  canvas{background:#cce0ff;display:block;margin:0 auto;}
+  #ui{position:fixed;width:100%;height:100%;top:0;left:0;pointer-events:none;}
+  .ui-element{position:absolute;background:rgba(255,255,255,0.7);padding:5px;border-radius:3px;pointer-events:auto;}
+  #buttons{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(255,255,255,0.9);padding:5px;border-radius:5px;}
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="800"></canvas>
+<div id="ui">
+  <div id="uiTopLeft" class="ui-element" style="top:10px;left:10px;"></div>
+  <div id="uiTopRight" class="ui-element" style="top:10px;right:10px;"></div>
+  <div id="uiBottomLeft" class="ui-element" style="bottom:10px;left:10px;"></div>
+  <div id="uiBottomRight" class="ui-element" style="bottom:10px;right:10px;"></div>
+  <button id="saveBtn" class="ui-element" style="top:50px;left:10px;">保存</button>
+  <button id="loadBtn" class="ui-element" style="top:90px;left:10px;">ロード</button>
+  <button id="deleteBtn" class="ui-element" style="top:130px;left:10px;">セーブ削除</button>
+  <button id="manualBtn" class="ui-element" style="top:10px;left:150px;">説明書</button>
+  <button id="populationBtn" class="ui-element" style="top:50px;left:150px;">人口メニュー</button>
+  <button id="expandBtn" class="ui-element" style="top:90px;left:150px;">マップ拡張</button>
+</div>
+<div id="buttons"></div>
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+const TILE_SIZE=20;
+const MAP_WIDTH=50;
+const MAP_HEIGHT=50;
+let offsetX=0,offsetY=0;
+
+let population=0;
+let tourists=0;
+let economic=0;
+let money=200000000; // 2億
+let month=1, year=1;
+let ageGroups={child:0,student:0,youth:0,adult:0,senior:0};
+
+const buildings={
+  road:{name:"道路",color:"#808080",size:[1,1],price:1000000},
+  house:{name:"家",color:"#00ff00",size:[1,1],price:10000000},
+  mansionH:{name:"マンション横",color:"#00cc00",size:[2,1],price:40000000},
+  mansionV:{name:"マンション縦",color:"#00cc00",size:[1,2],price:40000000},
+  largeMansion:{name:"大型マンション",color:"#009900",size:[2,2],price:100000000},
+  tower:{name:"タワーマンション",color:"#006600",size:[2,2],price:200000000},
+  store:{name:"店",color:"#ffcc00",size:[1,1],price:10000000},
+  supermarketH:{name:"スーパー横",color:"#ffaa00",size:[2,1],price:30000000},
+  supermarketV:{name:"スーパー縦",color:"#ffaa00",size:[1,2],price:30000000},
+  department:{name:"デパート",color:"#ff8800",size:[2,2],price:90000000},
+  towerBld:{name:"タワー",color:"#ff6600",size:[2,2],price:300000000},
+  line:{name:"線路",color:"#0000ff",size:[1,1],price:1000000},
+  station:{name:"駅",color:"#000099",size:[1,1],price:100000000},
+  stationM:{name:"駅マンション",color:"#0000aa",size:[1,1],price:200000000},
+  office:{name:"役所",color:"#ff00ff",size:[2,2],price:100000000},
+  religionHQ:{name:"宗教本部",color:"#ff00aa",size:[1,6],price:500000000},
+  school:{name:"学校",color:"#8888ff",size:[2,2],price:500000000},
+  daibutsu:{name:"大仏",color:"#ffdddd",size:[2,2],price:1000000000},
+  observatory:{name:"展望台",color:"#ddffdd",size:[1,1],price:300000000},
+  zoo:{name:"動物園",color:"#ddddff",size:[3,2],price:1500000000},
+  cinema:{name:"映画館",color:"#ffaaee",size:[1,1],price:500000000},
+  restaurant:{name:"レストラン",color:"#ffeeaa",size:[1,1],price:100000000},
+  library:{name:"図書館",color:"#aaffaa",size:[2,2],price:200000000},
+  hospital:{name:"病院",color:"#ffaaaa",size:[2,2],price:500000000},
+  onsen:{name:"温泉",color:"#aaffff",size:[2,1],price:200000000},
+  themePark:{name:"テーマパーク",color:"#ffbb55",size:[6,6],price:10000000000},
+};
+
+let map=[];
+for(let y=0;y<MAP_HEIGHT;y++){
+  map[y]=[];
+  for(let x=0;x<MAP_WIDTH;x++) map[y][x]=null;
+}
+
+let selectedBuilding=null;
+
+// --- 建物選択 ---
+function selectBuilding(key){selectedBuilding=key;}
+
+// --- 描画 ---
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let y=0;y<MAP_HEIGHT;y++){
+    for(let x=0;x<MAP_WIDTH;x++){
+      const t=map[y][x];
+      if(t){
+        ctx.fillStyle=t.color;
+        ctx.fillRect((x-offsetX)*TILE_SIZE,(y-offsetY)*TILE_SIZE,TILE_SIZE*t.size[0],TILE_SIZE*t.size[1]);
+        ctx.fillStyle="#000";
+        ctx.font="10px sans-serif";
+        ctx.fillText(t.name,(x-offsetX)*TILE_SIZE,(y-offsetY)*TILE_SIZE+10);
+      } else {
+        ctx.strokeStyle="#ccc";
+        ctx.strokeRect((x-offsetX)*TILE_SIZE,(y-offsetY)*TILE_SIZE,TILE_SIZE,TILE_SIZE);
+      }
+    }
+  }
+}
+
+// --- 建物設置 ---
+canvas.addEventListener("click",e=>{
+  const x=Math.floor(e.offsetX/TILE_SIZE)+offsetX;
+  const y=Math.floor(e.offsetY/TILE_SIZE)+offsetY;
+  if(selectedBuilding){
+    const b=buildings[selectedBuilding];
+    let canPlace=true;
+    for(let dx=0;dx<b.size[0];dx++)
+      for(let dy=0;dy<b.size[1];dy++){
+        if(map[y+dy]===undefined || map[y+dy][x+dx]!==null) canPlace=false;
+      }
+    if(canPlace && money>=b.price){
+      for(let dx=0;dx<b.size[0];dx++)
+        for(let dy=0;dy<b.size[1];dy++){
+          map[y+dy][x+dx]={...b,currentPop:0,studentHistory:0};
+        }
+      money-=b.price;
+    } else alert("建設不可またはお金不足");
+  }
+  draw();
+});
+
+// --- スライド移動 ---
+let isDragging=false,startX=0,startY=0;
+canvas.addEventListener("mousedown",(e)=>{isDragging=true;startX=e.clientX;startY=e.clientY;});
+canvas.addEventListener("mousemove",(e)=>{if(isDragging){offsetX-=Math.floor((e.clientX-startX)/TILE_SIZE);offsetY-=Math.floor((e.clientY-startY)/TILE_SIZE);offsetX=Math.max(0,Math.min(MAP_WIDTH-1,offsetX));offsetY=Math.max(0,Math.min(MAP_HEIGHT-1,offsetY));startX=e.clientX;startY=e.clientY;draw();}});
+canvas.addEventListener("mouseup",()=>{isDragging=false;});
+canvas.addEventListener("mouseleave",()=>{isDragging=false;});
+
+// --- セーブ/ロード/削除 ---
+const saveBtn=document.getElementById("saveBtn");
+const loadBtn=document.getElementById("loadBtn");
+const deleteBtn=document.getElementById("deleteBtn");
+
+saveBtn.onclick=()=>{localStorage.setItem("citySave",JSON.stringify({map,money,month,year,population,economic,ageGroups}));alert("保存しました");};
+loadBtn.onclick=()=>{const s=localStorage.getItem("citySave");if(s){const d=JSON.parse(s);map=d.map;money=d.money;month=d.month;year=d.year;population=d.population;economic=d.economic;ageGroups=d.ageGroups;draw();updateUI();alert("ロードしました");}};
+deleteBtn.onclick=()=>{localStorage.removeItem("citySave");alert("セーブデータを削除しました");};
+
+// --- UI ---
+const uiTopLeft=document.getElementById("uiTopLeft");
+const uiTopRight=document.getElementById("uiTopRight");
+const uiBottomLeft=document.getElementById("uiBottomLeft");
+const uiBottomRight=document.getElementById("uiBottomRight");
+
+function updateUI(){
+  uiTopLeft.innerText=`経済規模: ${economic.toLocaleString()}`;
+  uiTopRight.innerText=`年月: ${year}年${month}月`;
+  uiBottomLeft.innerText=`人口: ${Math.floor(population)} 観光客: ${Math.floor(tourists)}`;
+  uiBottomRight.innerText=`お金: ${Math.floor(money).toLocaleString()}円`;
+}
+
+// --- 建物選択ボタン ---
+const buttonsDiv=document.getElementById("buttons");
+for(const key in buildings){
+  const btn=document.createElement("button");
+  btn.innerText=buildings[key].name;
+  btn.onclick=()=>selectBuilding(key);
+  buttonsDiv.appendChild(btn);
+}
+
+// --- 月次更新 ---
+function monthlyUpdate(){
+  // --- 魅力度と人口計算 ---
+  let totalPopulation=0;
+  for(let y=0;y<MAP_HEIGHT;y++){
+    for(let x=0;x<MAP_WIDTH;x++){
+      const t=map[y][x];
+      if(t){
+        let upperPop=0;
+        switch(t.name){
+          case "家": upperPop=100*1.5; break;
+          case "マンション横": upperPop=500*1.5; break;
+          case "マンション縦": upperPop=500*1.5; break;
+          case "大型マンション": upperPop=1200*1.5; break;
+          case "タワーマンション": upperPop=2500*1.5; break;
+          default: upperPop=0; break;
+        }
+        // 魅力度ランダム仮定
+        let charm=50; // TODO: 実際の周囲建物計算で調整
+        let deltaPop=(charm>=10?upperPop*0.05:upperPop*0.01);
+        t.currentPop=Math.min(upperPop,t.currentPop+deltaPop);
+        totalPopulation+=t.currentPop;
+      }
+    }
+  }
+  population=totalPopulation;
+
+  // --- 観光客計算 ---
+  tourists=population*0.05; // TODO: 観光施設加算、駅接続条件判定
+  // --- 経済規模・収入 ---
+  economic=population*1000000; // 1人100万円
+  money+=population*30000+economic*0.008+tourists*10000;
+  month++;
+  if(month>12){month=1;year++;}
+  updateUI();
+  draw();
+}
+
+// --- 1ヶ月ごとに更新 ---
+setInterval(monthlyUpdate,42000);
+draw();
+updateUI();
+</script>
+</body>
+</html>
